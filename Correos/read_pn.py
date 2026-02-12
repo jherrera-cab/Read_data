@@ -89,6 +89,8 @@ df2 = pd.DataFrame(mails_renta)
 
 df_result = pd.concat([df, df2], ignore_index=True)
 
+df_result.to_excel('todos_lectura.xlsx', index=False)
+
 def manipulation(df):
     
     df["Q"] = df.groupby("Buzon", sort=False)["Buzon"].transform("count")
@@ -164,6 +166,24 @@ def task_distribution(df):
     
 def read_task_run(engine, df):
     
+    df_mail = df['ID_Unico']
+    ids = ",".join([f"'{str(i)}'" for i in df_mail])
+    query_db = f"""
+                SELECT  "ID_Unico",
+                        gestor,
+                        "Fecha_asignacion"   
+            FROM builder.mail_pnitalia   
+            WHERE   "ID_Unico" not in ({ids})
+    """
+    
+    
+    df_query_db = pd.read_sql_query(query_db, engine)
+    df_nuevos = df[~df['ID_Unico'].isin(df_query_db['ID_Unico'])]
+    df_nuevos['gestor'] = None
+    df_nuevos['Fecha_asignacion'] = None
+    df_nuevos["ID_Unico"].to_csv('datos.csv')
+    load_to_postgres(df_nuevos,engine)
+    
     query = """SELECT  "ID_Unico",
                         gestor,
                         "Fecha_asignacion"   
@@ -171,11 +191,15 @@ def read_task_run(engine, df):
             WHERE gestor IS NULL;"""
     task_run = pd.read_sql_query(query, engine)
     
+    
+    
+    
     try:
         if task_run.empty:
             return df
         else:
             df_clean = df.merge(task_run, on="ID_Unico", how="right", indicator=True)
+
             df_clean = df_clean[df_clean['_merge'] == 'both'].drop(columns=['_merge'])
     except Exception as e:
         print(f"Error al cruzar nuevos correos: {e}")
@@ -197,6 +221,7 @@ df_result.to_excel("correos.xlsx", index=False)
 assign = int(input("¿Realizar asignación de tareas? (1=Sí, 0=No): "))
 if assign == 1:
     asignation, carga = task_distribution(df_result_clean)
+    
     save_tasks()
     load_to_postgres(df_result_clean, engine_local)
 else:
